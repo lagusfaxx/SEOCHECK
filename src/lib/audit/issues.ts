@@ -39,6 +39,7 @@ export const ISSUE_LABELS: Record<string, string> = {
   slow: "Respuesta lenta",
   no_inlinks: "Sin links entrantes",
   robots_missing: "Sin robots.txt",
+  no_https: "Sitio sin HTTPS",
   sitemap_missing: "Sin sitemap",
   blocked_robots: "Bloqueada por robots",
   hreflang_no_self: "hreflang sin auto-referencia",
@@ -116,7 +117,7 @@ export function robotsConflict(p: Pick<Page, "robotsMeta" | "xRobots" | "noindex
   return out.length ? out.join(" · ") : null;
 }
 
-export function computeIssues(pages: Page[], ctx: { robotsTxt: string | null; sitemapCount: number; site: string }): IssueRow[] {
+export function computeIssues(pages: Page[], ctx: { robotsTxt: string | null; sitemapCount: number; site: string; origin?: string }): IssueRow[] {
   const out: IssueRow[] = [];
   const add = (url: string, code: string, severity: IssueRow["severity"], detail?: string) => out.push({ url, code, severity, detail });
   const statusOf = new Map<string, number>();
@@ -131,8 +132,11 @@ export function computeIssues(pages: Page[], ctx: { robotsTxt: string | null; si
     for (const l of new Set(p.links)) if (l !== p.url) linkedFrom.set(l, [...(linkedFrom.get(l) ?? []), p.url]);
   }
 
-  if (!ctx.robotsTxt) add(`https://${ctx.site}/robots.txt`, "robots_missing", "warning");
-  if (!ctx.sitemapCount) add(`https://${ctx.site}/sitemap.xml`, "sitemap_missing", "warning");
+  const base = ctx.origin ?? `https://${ctx.site}`;
+  if (!ctx.robotsTxt) add(`${base}/robots.txt`, "robots_missing", "warning");
+  if (!ctx.sitemapCount) add(`${base}/sitemap.xml`, "sitemap_missing", "warning");
+  // el sitio solo responde por http: Chrome lo marca "No seguro" y Google prefiere HTTPS
+  if (base.startsWith("http://")) add(`${base}/`, "no_https", "critical", "https:// no responde; el sitio solo funciona por http://");
 
   const html = pages.filter((p) => p.status === 200 && !p.error && (p.contentType ?? "").includes("html"));
   const group = (key: (p: Page) => string | null) => {

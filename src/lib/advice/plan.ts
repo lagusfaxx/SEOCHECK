@@ -147,6 +147,16 @@ const plain: Record<
   string,
   { title: string; why: string; steps: string[]; verify: string }
 > = {
+  no_https: {
+    title: "Activar HTTPS en el sitio",
+    why: "El sitio solo abre por http://: el navegador lo muestra como \"No seguro\", la gente desconfía de comprar o dejar sus datos y Google prefiere sitios con HTTPS.",
+    steps: [
+      "Pide a tu hosting (o activa en Cloudflare) un certificado SSL gratuito, por ejemplo Let's Encrypt.",
+      "Configura una redirección 301 de todas las direcciones http:// a la misma ruta en https://.",
+      "Actualiza el sitemap, los enlaces internos y la propiedad de Search Console a la versión https://.",
+    ],
+    verify: "Repite la auditoría: https:// debe abrir sin advertencias y http:// debe redirigir a https://.",
+  },
   http_4xx: {
     title: "Recuperar las páginas que ya no abren",
     why: "Un enlace lleva a una respuesta de error. Puede impedir que una persona o Google acceda al contenido.",

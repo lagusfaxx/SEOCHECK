@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: "Cómo FSV trata los datos personales en FSV Search, incluida la integración con Instagram.",
 };
 
-const UPDATED = "15 de octubre de 2026";
+const UPDATED = "16 de diciembre de 2026";
 
 const SECTIONS: { title: string; body: React.ReactNode }[] = [
   {
@@ -33,7 +33,8 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
           tipo, enlace y fecha) y sus estadísticas (alcance, me gusta, comentarios, guardados, compartidos e interacciones). No leemos mensajes directos ni datos de otras personas.
         </li>
         <li><b>Contenido para redes:</b> textos, prompts e imágenes que generas o subes para tus publicaciones.</li>
-        <li><b>Pagos:</b> los procesa Stripe; no almacenamos datos de tarjetas.</li>
+        <li><b>Pagos:</b> los procesa Mercado Pago; no recibimos ni almacenamos datos de tarjetas. Guardamos el registro de cada cobro de tu suscripción (monto, comisión, estado, medio de pago y correo del pagador) para la contabilidad y el soporte.</li>
+        <li><b>Estadísticas de uso del sitio y la app:</b> páginas visitadas, sitio de referencia, parámetros de campaña (utm), país aproximado, tipo de dispositivo y navegador, asociados a un identificador aleatorio que genera tu navegador (no es una cookie de terceros y no guardamos tu dirección IP). Con «No rastrear» o «Global Privacy Control» activo, el identificador dura solo la pestaña. Se borran a los 13 meses.</li>
       </ul>
     ),
   },
@@ -45,6 +46,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
         <li>Con los datos de Search Console y Google Analytics: mostrarte resultados, oportunidades, avisos y reportes de tu propio sitio dentro de FSV Search.</li>
         <li>Publicar en tu cuenta de Instagram las publicaciones que tú creas, inmediatamente o en la fecha que programes. Nunca publicamos sin una acción tuya.</li>
         <li>Mostrarte el rendimiento de tus publicaciones y sugerirte textos, hashtags y horarios a partir de lo que mejor funcionó en tu propia cuenta.</li>
+        <li>Con las estadísticas de uso: saber qué páginas y canales funcionan y mejorar el producto. Solo las ve el equipo de FSV, de forma agregada.</li>
         <li>Seguridad, soporte y cumplimiento legal.</li>
       </ul>
     ),
@@ -76,7 +78,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
         <ul>
           <li>Proveedores de inteligencia artificial (OpenAI o Anthropic) para generar textos e imágenes: reciben el contexto, las keywords, la foto de referencia que subas y, para sugerir textos, los textos de tus publicaciones con mejor rendimiento.</li>
           <li>Meta (Instagram) para publicar y leer estadísticas de tu cuenta.</li>
-          <li>Infraestructura y servicios de correo (Resend) y pagos (Stripe).</li>
+          <li>Infraestructura y servicios de correo (Resend) y pagos (Mercado Pago).</li>
         </ul>
       </>
     ),

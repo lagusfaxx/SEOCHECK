@@ -498,6 +498,31 @@ export function xRobotsNoindex(header: string | null | undefined, test: (d: stri
   return false;
 }
 
+/**
+ * URL de inicio: https:// si responde (con cualquier código HTTP). Solo si https:// no conecta (puerto cerrado,
+ * certificado inválido o conexión cortada) y http:// sí, se audita por http:// (y se reporta "Sitio sin HTTPS").
+ * Un DNS que no resuelve o un timeout no cambian de esquema: el error real se informa igual.
+ */
+export async function pickScheme(domain: string, headers: Record<string, string>, fetchImpl: typeof safeFetch = safeFetch): Promise<string> {
+  const https = `https://${domain}/`;
+  try {
+    const { res } = await fetchImpl(https, { method: "GET", headers, timeoutMs: 15000 });
+    await res.body?.cancel().catch(() => {});
+    return https;
+  } catch (e) {
+    const why = describeFetchError(e);
+    if (!/conexión rechazada|certificado TLS|la conexión se cortó/.test(why)) return https;
+    try {
+      const { res, finalUrl } = await fetchImpl(`http://${domain}/`, { method: "GET", headers, timeoutMs: 15000 });
+      await res.body?.cancel().catch(() => {});
+      // si http:// termina en https:// el problema es otro (p. ej. certificado): se mantiene https y se informa ese error
+      return finalUrl.startsWith("https://") ? https : `http://${domain}/`;
+    } catch {
+      return https;
+    }
+  }
+}
+
 /** Mensaje entendible para un error de red (DNS, timeout, TLS, SSRF). */
 export function describeFetchError(e: unknown): string {
   const err = e as { name?: string; message?: string; code?: string; cause?: { code?: string; message?: string } };
@@ -1038,7 +1063,7 @@ export async function runCrawl(crawlId: string, jobRunId?: string) {
   const domain = crawl.project.domain
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
-  const start = normUrl(o.startUrl || `https://${domain}/`)!;
+  const start = normUrl(o.startUrl || (await pickScheme(domain, { "User-Agent": ua, ...authHdrs })))!;
   const site = hostOf(start);
   const origin = new URL(start).origin;
   if (crawl.status === "cancelled") throw new NoRetryError("Crawl cancelado antes de empezar");
@@ -1281,6 +1306,7 @@ export async function runCrawl(crawlId: string, jobRunId?: string) {
     robotsTxt,
     sitemapCount: sitemapUrls.size,
     site,
+    origin,
   });
   await db.issue.deleteMany({ where: { crawlId } });
   for (let i = 0; i < issues.length; i += 500)

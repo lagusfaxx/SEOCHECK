@@ -272,3 +272,22 @@ test("auditoría gratis: normaliza la dirección y rechaza lo que no es un sitio
   assert.equal(normalizeAuditUrl(" http://tusitio.cl/a#x "), "http://tusitio.cl/a");
   for (const bad of ["", "localhost", "ftp://x.cl", "https://user:pw@x.cl", 42]) assert.throws(() => normalizeAuditUrl(bad), FreeAuditError, String(bad));
 });
+
+test("sitio solo por http: no_https y robots/sitemap con el origen real", async () => {
+  const { computeIssues } = await import("./audit/issues");
+  const out = computeIssues([], { robotsTxt: null, sitemapCount: 0, site: "pyme.cl", origin: "http://pyme.cl" });
+  assert.ok(out.some((i) => i.code === "no_https" && i.url === "http://pyme.cl/" && i.severity === "critical"));
+  assert.ok(out.some((i) => i.code === "robots_missing" && i.url === "http://pyme.cl/robots.txt"));
+  assert.ok(!computeIssues([], { robotsTxt: null, sitemapCount: 0, site: "pyme.cl" }).some((i) => i.code === "no_https"));
+});
+
+test("pickScheme: cae a http solo si https no conecta", async () => {
+  const { pickScheme } = await import("./audit/crawler");
+  const ok = (finalUrl: string) => ({ res: { body: null }, finalUrl, redirects: [] }) as any;
+  const refused = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  const dns = Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } });
+  assert.equal(await pickScheme("a.cl", {}, (async () => ok("https://a.cl/")) as any), "https://a.cl/");
+  assert.equal(await pickScheme("a.cl", {}, (async (u: string) => { if (u.startsWith("https")) throw refused; return ok("http://a.cl/"); }) as any), "http://a.cl/");
+  assert.equal(await pickScheme("a.cl", {}, (async () => { throw dns; }) as any), "https://a.cl/");
+  assert.equal(await pickScheme("a.cl", {}, (async (u: string) => { if (u.startsWith("https")) throw refused; return ok("https://a.cl/"); }) as any), "https://a.cl/");
+});
