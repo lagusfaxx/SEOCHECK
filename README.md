@@ -82,6 +82,17 @@ Mapa de relaciones estilo Maltego (`/p/{id}/explore`). Cada nodo es una entidad 
 - Rate limit en login (por IP y por cuenta), recuperación, invitaciones y API; CSRF por Origin; todo id que llega por parámetro se valida contra el proyecto (404 si es de otro).
 - `BASIC_AUTH` sigue disponible como capa extra.
 
+## Panel de administración (`/admin`)
+
+Solo para el dueño de la instalación. Pestañas:
+
+- **Resumen**: MRR, cobrado este mes, visitantes, pruebas activas, usuarios, trabajos y gasto en APIs.
+- **Tráfico**: analítica propia y sin cookies (tabla `PageView`): visitantes únicos, sesiones, rebote, duración, canales, fuentes, UTM, páginas de entrada, países, dispositivos y en línea ahora. No cuenta bots ni administradores. El país sale de `cf-ipcountry` (Cloudflare) o, si no hay proxy, del idioma del navegador. Respeta Do Not Track / GPC.
+- **Conversión**: embudo visitante → auditoría gratis → registro → proyecto → inicio de pago → suscripción, y registros/pagos por fuente de la primera visita (tabla `AnalyticsEvent`).
+- **Pagos**: cada cobro de Mercado Pago queda en `Payment` (monto, comisión, neto, reembolsos, rechazos). MRR, ARR, ARPU, churn 30 días, conversión de prueba, LTV y atrasados. Botón para sincronizar y export CSV de cobros, clientes, usuarios y eventos.
+
+Para que los cobros lleguen solos, en el webhook de Mercado Pago activa los eventos **Planes y suscripciones** y **Pagos**. El worker además sincroniza suscripciones y cobros cada día y borra analítica de más de 400 días.
+
 ## Conectar Search Console (OAuth por cliente)
 
 Cada proyecto conecta **su propia cuenta de Google** (Ajustes → "Conectar con Google"). SEOCHECK pide solo lectura (`webmasters.readonly`), guarda el refresh token cifrado (AES-256-GCM con `TOKEN_ENC_KEY`) y elige sola la propiedad del dominio. Desconectar revoca el acceso en Google.

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { track, visitorFrom } from "@/lib/analytics";
 import { appBaseUrl } from "@/lib/util";
 import {
   AuthError, clearCookie, clearRateLimit, clientIp, consumeReset, createReset, createSession, dummyHash, hashPassword, isSecure, normEmail,
@@ -111,6 +112,8 @@ const handlers: Record<string, (req: Request) => Promise<Response>> = {
       },
     });
     await sendVerification(req, u).catch((e) => console.error("[auth] verificación", e));
+    const ws = await db.membership.findFirst({ where: { userId: u.id }, select: { workspaceId: true } });
+    await track("signup", { userId: u.id, workspaceId: ws?.workspaceId, visitorId: visitorFrom(req), props: { method: "email" } });
     const { token, expiresAt } = await createSession(u.id, { ip: clientIp(req), userAgent: req.headers.get("user-agent") });
     return json({ ok: true }, 200, { "set-cookie": sessionCookie(token, expiresAt, isSecure(req)) });
   },

@@ -6,6 +6,7 @@ import { isPlan, resolvePlan, TRIAL_DAYS } from "@/lib/plans";
 import { productionChecks } from "@/lib/prodcheck";
 import { IG_REQUEST_STATUS, setIgRequestStatus, type IgRequestStatus } from "@/lib/ig-access";
 import { appBaseUrl } from "@/lib/util";
+import { funnel, parseRange, revenue, toCsv, traffic } from "@/lib/admin-metrics";
 
 export const dynamic = "force-dynamic";
 
@@ -32,9 +33,16 @@ const GETS: Record<string, (c: Ctx) => Promise<unknown>> = {
       db.socialPost.count({ where: { status: "published" } }),
     ]);
     const pendingIg = await db.igAccessRequest.count({ where: { status: "pending" } });
+    const [visits] = await db.$queryRaw<{ today: bigint; d7: bigint }[]>`
+      SELECT COUNT(DISTINCT "visitorId") FILTER (WHERE "createdAt" >= date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago') AS today,
+             COUNT(DISTINCT "visitorId") AS d7
+      FROM "PageView" WHERE "createdAt" >= ${days(7)}`;
+    const rev = await revenue();
     const signups = await db.$queryRaw<{ d: Date; n: number }[]>`
       SELECT date_trunc('day', "createdAt") AS d, COUNT(*)::int AS n FROM "User" WHERE "createdAt" >= ${days(30)} GROUP BY 1 ORDER BY 1`;
-    return { users, verified, new7, new30, active7, disabled, workspaces, projects, jobs24, jobsErr24, spendMonth: spend._sum.costUsd ?? 0, postsPublished: posts, pendingIg, signups, workerAlive: await workerAlive() };
+    return { users, verified, new7, new30, active7, disabled, workspaces, projects, jobs24, jobsErr24, spendMonth: spend._sum.costUsd ?? 0, postsPublished: posts, pendingIg, signups, workerAlive: await workerAlive(),
+      visitorsToday: Number(visits?.today ?? 0), visitors7: Number(visits?.d7 ?? 0),
+      mrr: rev.mrr, activeSubscriptions: rev.activeSubscriptions, revenueThisMonth: rev.revenueThisMonth, trialsActive: rev.trialsActive, failed30: rev.failed30 };
   },
 
   async users({ url }) {
@@ -81,6 +89,27 @@ const GETS: Record<string, (c: Ctx) => Promise<unknown>> = {
       .sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
   },
 
+  async traffic({ url }) {
+    const area = url.searchParams.get("area");
+    return traffic(parseRange(url.searchParams.get("days")), area === "site" || area === "app" ? area : "all");
+  },
+  async funnel({ url }) {
+    return funnel(parseRange(url.searchParams.get("days")));
+  },
+  async revenue() {
+    return revenue();
+  },
+  /** ?type=payments|subscriptions|users|events: CSV para Excel o Google Sheets */
+  async export({ url }) {
+    const type = url.searchParams.get("type");
+    let rows: Record<string, unknown>[] = [];
+    if (type === "payments") rows = (await revenue()).payments.map((p) => ({ id: p.id, fecha: p.paidAt ?? p.createdAt, workspace: p.workspace, estado: p.status, detalle: p.detail, monto: p.amount, comision: p.fee, neto: p.net, reembolsado: p.refunded, medio: p.method, pagador: p.payer }));
+    else if (type === "subscriptions") rows = (await revenue()).subscriptions.map((s) => ({ workspace: s.name, dueno: s.owner, plan: s.planLabel, vencido: s.expired, estado_mp: s.mpStatus, perfiles: s.seats, proyectos: s.projects, mrr: s.mrr, ltv: s.ltv, cobros: s.payments, ultimo_cobro: s.lastPaidAt, alta: s.createdAt, fin_prueba: s.trialEndsAt, pagado_hasta: s.planValidUntil }));
+    else if (type === "users") rows = (await db.user.findMany({ orderBy: { createdAt: "desc" }, select: { email: true, name: true, createdAt: true, lastLoginAt: true, emailVerifiedAt: true, disabledAt: true } })).map((u) => ({ email: u.email, nombre: u.name, alta: u.createdAt, ultimo_acceso: u.lastLoginAt, verificado: Boolean(u.emailVerifiedAt), suspendido: Boolean(u.disabledAt) }));
+    else if (type === "events") rows = (await db.analyticsEvent.findMany({ where: { createdAt: { gte: days(parseRange(url.searchParams.get("days"))) } }, orderBy: { createdAt: "desc" }, take: 20000 })).map((e) => ({ fecha: e.createdAt, evento: e.name, fuente: e.source, medio: e.medium, campana: e.campaign, workspace: e.workspaceId, usuario: e.userId, datos: JSON.stringify(e.props) }));
+    else throw new AuthError(400, "Tipo de exportación inválido");
+    return new Response("\ufeff" + toCsv(rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="fsv-${type}-${new Date().toISOString().slice(0, 10)}.csv"` } });
+  },
   async checks() {
     const alive = await workerAlive();
     return [...productionChecks(), { key: "worker", label: "Worker (trabajos en segundo plano)", level: alive ? "ok" : "error", detail: alive ? "Activo" : "No responde: revisa el servicio worker" }];
@@ -103,6 +132,12 @@ const POSTS: Record<string, (c: Ctx) => Promise<unknown>> = {
     if (!IG_REQUEST_STATUS.includes(status)) throw new AuthError(400, "Estado inválido");
     const r = await setIgRequestStatus(String(body.id ?? ""), status, appBaseUrl(url.origin));
     return { ok: true, status: r.status };
+  },
+  /** Sincroniza ahora las suscripciones y los cobros con Mercado Pago (además del job diario de las 06:20). */
+  async "billing/sync"() {
+    const { mpConfigured, syncAllSubscriptions } = await import("@/lib/mercadopago");
+    if (!mpConfigured()) throw new AuthError(400, "Falta MP_ACCESS_TOKEN: Mercado Pago no está configurado");
+    return syncAllSubscriptions();
   },
   /** {userId}: marcar el correo como verificado a mano */
   async "users/verify"({ body }) {
@@ -130,7 +165,8 @@ function make(table: Record<string, (c: Ctx) => Promise<unknown>>) {
       // sin permiso: 404, no se revela que el panel existe
       if (!(await isInstanceAdmin(me.id))) return fail("not found", 404);
       const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-      return Response.json(await h({ url: new URL(req.url), body, me }));
+      const out = await h({ url: new URL(req.url), body, me });
+      return out instanceof Response ? out : Response.json(out);
     } catch (e) {
       if (e instanceof AuthError) return fail(e.message, e.status);
       console.error("[admin]", e);

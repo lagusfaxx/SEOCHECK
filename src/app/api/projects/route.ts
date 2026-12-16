@@ -1,4 +1,5 @@
 import { createProjectWithinPlan, PlanLimitError } from "@/lib/plans";
+import { track } from "@/lib/analytics";
 import { db } from "@/lib/db";
 import { normDomain } from "@/lib/util";
 import { locationOf } from "@/lib/locations";
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
         locationCode: b.locationCode ?? locationOf(country) ?? 2152,
         gscProperty: b.gscProperty ? normalizeGscProperty(b.gscProperty) : null,
     });
+    await track("project_created", { userId: u.id, workspaceId, props: { domain } });
     return Response.json(p);
   } catch (e) {
     return e instanceof AuthError || e instanceof PlanLimitError ? fail(e.message, e.status) : fail("Error interno", 500);

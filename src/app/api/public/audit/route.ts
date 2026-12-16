@@ -1,4 +1,5 @@
 import { clientIp, rateLimit } from "@/lib/auth";
+import { track, visitorFrom } from "@/lib/analytics";
 import { FreeAuditError, runFreeAudit } from "@/lib/free-audit";
 
 export const runtime = "nodejs";
@@ -12,7 +13,9 @@ export async function POST(req: Request) {
   if (!(await rateLimit("freeaudit:all", 300, 60 * 60_000)).ok) return json({ error: "Hay muchas auditorías en curso. Intenta de nuevo en unos minutos." }, 429);
   const b = (await req.json().catch(() => ({}))) as { url?: unknown };
   try {
-    return json(await runFreeAudit(b.url));
+    const r = await runFreeAudit(b.url);
+    await track("free_audit", { visitorId: visitorFrom(req), props: { host: new URL(r.finalUrl).hostname, score: r.score } });
+    return json(r);
   } catch (e) {
     if (e instanceof FreeAuditError) return json({ error: e.message }, 400);
     if (e instanceof Error && e.name === "SsrfError") return json({ error: "Esa dirección no se puede auditar." }, 400);

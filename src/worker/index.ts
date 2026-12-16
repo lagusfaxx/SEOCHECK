@@ -145,7 +145,10 @@ async function handle(boss: PgBoss, name: QueueName, d: Data) {
     }
     case QUEUES.billingSync: {
       const { syncAllSubscriptions } = await import("../lib/mercadopago");
-      return syncAllSubscriptions();
+      const { pruneAnalytics } = await import("../lib/analytics");
+      // vistas de más de 13 meses: no tiran la sincronización de cobros si fallan
+      const pruned = await pruneAnalytics().catch((e) => (console.error("[analytics] limpieza", e), null));
+      return { ...(await syncAllSubscriptions()), pruned };
     }
     case QUEUES.content:
       // si falla (también por presupuesto) el análisis queda "falló" con el motivo, nunca colgado en "en cola";

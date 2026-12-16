@@ -4,14 +4,17 @@ import { useEffect, useState } from "react";
 import { useSWRConfig } from "swr";
 import { api, cx, Empty, fmt, fmtDate, Icon, Spinner, Stat, Tabs, Toaster, toast, useApi } from "../ui";
 import { Spend } from "./Spend";
+import { FunnelTab, RevenueTab, TrafficTab } from "./Metrics";
 
-type Tab = "overview" | "users" | "workspaces" | "instagram" | "spend" | "config";
-const TABS: Tab[] = ["overview", "users", "workspaces", "instagram", "spend", "config"];
+type Tab = "overview" | "traffic" | "funnel" | "revenue" | "users" | "workspaces" | "instagram" | "spend" | "config";
+const TABS: Tab[] = ["overview", "traffic", "funnel", "revenue", "users", "workspaces", "instagram", "spend", "config"];
 
 type Overview = {
   users: number; verified: number; new7: number; new30: number; active7: number; disabled: number; workspaces: number; projects: number;
   jobs24: number; jobsErr24: number; spendMonth: number; postsPublished: number; pendingIg: number; workerAlive: boolean; signups: { d: string; n: number }[];
+  visitorsToday: number; visitors7: number; mrr: number; activeSubscriptions: number; revenueThisMonth: number; trialsActive: number; failed30: number;
 };
+const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
 type UserRow = {
   id: string; email: string; name: string | null; createdAt: string; lastLoginAt: string | null; verified: boolean; google: boolean; disabledAt: string | null;
   memberships: { role: string; workspace: { id: string; name: string; trusted: boolean; projects: number; planLabel: string } }[];
@@ -39,6 +42,10 @@ function OverviewTab() {
     <div className="space-y-6">
       {!data.workerAlive && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-300">El worker no responde: los trabajos y las publicaciones programadas están detenidos.</div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="MRR" value={clp(data.mrr)} sub={data.activeSubscriptions === 1 ? "1 suscripción activa" : `${fmt(data.activeSubscriptions)} suscripciones activas`} hint="Ingreso mensual recurrente de las suscripciones al día." />
+        <Stat label="Cobrado este mes" value={clp(data.revenueThisMonth)} sub={data.failed30 ? `${fmt(data.failed30)} ${data.failed30 === 1 ? "pago rechazado" : "pagos rechazados"} en 30 días` : "sin pagos rechazados en 30 días"} />
+        <Stat label="Visitantes hoy" value={fmt(data.visitorsToday)} sub={`${fmt(data.visitors7)} en 7 días`} />
+        <Stat label="Pruebas activas" value={fmt(data.trialsActive)} sub="workspaces en los 7 días gratis" />
         <Stat label="Usuarios" value={fmt(data.users)} sub={`${fmt(data.verified)} verificados · ${fmt(data.disabled)} suspendidos`} />
         <Stat label="Registros" value={fmt(data.new7)} sub={`últimos 7 días · ${fmt(data.new30)} en 30 días`} />
         <Stat label="Activos" value={fmt(data.active7)} sub="usaron la app en 7 días" />
@@ -82,6 +89,7 @@ function UsersTab({ me }: { me: string }) {
       <form onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }} className="flex gap-2">
         <input className="input max-w-sm" placeholder="Buscar por correo o nombre" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn">Buscar</button>
+        <a className="btn-g ml-auto text-sm" href="/api/admin/export?type=users"><Icon name="down" className="h-3.5 w-3.5" />Exportar (CSV)</a>
       </form>
       {!data ? (
         <div className="flex items-center gap-2 text-ink-500"><Spinner />Cargando…</div>
@@ -303,8 +311,11 @@ export function AdminPanel({ me }: { me: string }) {
       </header>
       <main className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
         <div className="overflow-x-auto">
-          <Tabs value={tab} onChange={setTab} items={[
+          <Tabs wrap value={tab} onChange={setTab} items={[
             { id: "overview", label: "Resumen", icon: "chart" },
+            { id: "traffic", label: "Tráfico", icon: "globe" },
+            { id: "funnel", label: "Conversión", icon: "target" },
+            { id: "revenue", label: "Pagos", icon: "coin" },
             { id: "users", label: "Usuarios", icon: "users" },
             { id: "workspaces", label: "Workspaces", icon: "layers" },
             { id: "instagram", label: ov?.pendingIg ? `Instagram (${ov.pendingIg})` : "Instagram", icon: "social" },
@@ -313,6 +324,9 @@ export function AdminPanel({ me }: { me: string }) {
           ]} />
         </div>
         {tab === "overview" && <OverviewTab />}
+        {tab === "traffic" && <TrafficTab />}
+        {tab === "funnel" && <FunnelTab />}
+        {tab === "revenue" && <RevenueTab />}
         {tab === "users" && <UsersTab me={me} />}
         {tab === "workspaces" && <WorkspacesTab />}
         {tab === "instagram" && <InstagramTab />}

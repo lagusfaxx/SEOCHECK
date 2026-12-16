@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { track, visitorFrom } from "@/lib/analytics";
 import { clientIp, rateLimit } from "@/lib/auth";
 import { sendMail } from "@/lib/mail";
 import { IDEA_NEEDS, IDEA_STAGES } from "@/lib/site-content";
@@ -42,6 +43,7 @@ export async function POST(req: Request) {
   if (idea.length < 10) return json({ error: "Cuéntanos un poco más de tu idea" }, 400);
 
   const row = await db.ideaSubmission.create({ data: { name, email, stage, idea, needs, link, ip } });
+  await track("idea", { visitorId: visitorFrom(req), props: { stage } });
   const stageLabel = IDEA_STAGES.find((s) => s.id === stage)?.label ?? stage;
   await sendMail(
     INBOX,

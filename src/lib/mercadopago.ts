@@ -11,6 +11,7 @@ import { db } from "./db";
 import { requireWorkspace } from "./auth";
 import { BillingError } from "./billing";
 import { billingEnabled, MAX_SEATS, planPriceClp } from "./plans";
+import { track } from "./analytics";
 
 const API = "https://api.mercadopago.com";
 /** Días de gracia después de la fecha de cobro, por si Mercado Pago reintenta un pago rechazado. */
@@ -121,6 +122,7 @@ export async function createSubscription(projectId: string, user: { id: string; 
     });
     if (!pre.id || !pre.init_point) throw new BillingError(502, "Mercado Pago no devolvió el link de pago");
     await db.billingOrder.update({ where: { id: order.id }, data: { providerId: pre.id } });
+    await track("checkout_start", { userId: user.id, workspaceId: w.id, props: { seats, amount } });
     return { url: pre.init_point };
   } catch (e) {
     await db.billingOrder.update({ where: { id: order.id }, data: { status: "error" } });
@@ -140,6 +142,7 @@ export async function applyPreapproval(pre: Preapproval): Promise<boolean> {
     return false;
   }
   let replaced: string | null = null;
+  let event: "subscription_active" | "subscription_cancelled" | null = null;
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${order.workspaceId}))`;
     const w = await tx.workspace.findUniqueOrThrow({ where: { id: order.workspaceId } });
@@ -151,6 +154,7 @@ export async function applyPreapproval(pre: Preapproval): Promise<boolean> {
       const paidUntil = charged ? addDays(next && next > charged ? next : addMonth(charged), GRACE_DAYS) : addDays(new Date(), GRACE_DAYS);
       const keep = current && w.planValidUntil && w.plan === "pro" ? w.planValidUntil : null;
       if (!current && w.mpPreapprovalId && w.mpStatus === "authorized") replaced = w.mpPreapprovalId;
+      if (!current || w.mpStatus !== "authorized") event = "subscription_active";
       await tx.workspace.update({
         where: { id: w.id },
         data: { plan: "pro", seats: order.seats, mpPreapprovalId: pre.id, mpStatus: pre.status, planValidUntil: keep && keep > paidUntil ? keep : paidUntil },
@@ -158,10 +162,12 @@ export async function applyPreapproval(pre: Preapproval): Promise<boolean> {
       if (charged && order.status !== "paid") await tx.billingOrder.update({ where: { id: order.id }, data: { status: "paid", paidAt: charged } });
     } else if (current) {
       // pausada o cancelada: no se extiende; el plan sigue hasta el fin del periodo pagado
+      if (pre.status === "cancelled" && w.mpStatus !== "cancelled") event = "subscription_cancelled";
       await tx.workspace.update({ where: { id: w.id }, data: { mpStatus: pre.status } });
     }
     if (pre.status === "cancelled" && order.status === "pending") await tx.billingOrder.update({ where: { id: order.id }, data: { status: "cancelled" } });
   });
+  if (event) await track(event, { workspaceId: order.workspaceId, props: { seats: order.seats, amount: order.amount } });
   // una suscripción nueva reemplaza a la anterior: no cobrar dos veces
   if (replaced) await mp(`/preapproval/${replaced}`, { method: "PUT", body: { status: "cancelled" } }).catch((e) => console.error("[mercadopago] no se pudo cancelar la anterior", replaced, e));
   return true;
@@ -170,6 +176,95 @@ export async function applyPreapproval(pre: Preapproval): Promise<boolean> {
 export async function syncPreapproval(id: string) {
   if (!/^[A-Za-z0-9_-]{6,80}$/.test(id)) return false;
   return applyPreapproval(await mp<Preapproval>(`/preapproval/${encodeURIComponent(id)}`));
+}
+
+// ---------- registro de cobros (métricas de ingresos) ----------
+
+/** Cobro de una suscripción. `status` processed no significa pagado: el resultado está en el pago asociado. */
+export type AuthorizedPayment = {
+  id: number | string;
+  preapproval_id?: string | null;
+  transaction_amount?: number;
+  currency_id?: string;
+  status?: string;
+  date_created?: string | null;
+  debit_date?: string | null;
+  payment?: { id?: number | string | null; status?: string | null; status_detail?: string | null } | null;
+};
+/** Pago de Mercado Pago (/v1/payments/{id}): la fuente de verdad del monto cobrado, la comisión y los reembolsos. */
+export type MpPayment = {
+  id: number | string;
+  status?: string;
+  status_detail?: string | null;
+  transaction_amount?: number;
+  transaction_amount_refunded?: number;
+  currency_id?: string;
+  date_approved?: string | null;
+  date_created?: string | null;
+  payment_method_id?: string | null;
+  payer?: { email?: string | null } | null;
+  transaction_details?: { net_received_amount?: number | null } | null;
+  fee_details?: { amount?: number | null }[] | null;
+  metadata?: Record<string, unknown> | null;
+  point_of_interaction?: { transaction_data?: { subscription_id?: string | null } | null } | null;
+};
+
+const int = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
+
+/** Guarda (o actualiza) un pago. Solo pagos de suscripciones nuestras: el workspace sale del pedido, nunca del aviso. */
+export async function upsertPayment(pay: MpPayment, link: { preapprovalId?: string | null; authorizedPaymentId?: string | null }) {
+  if (pay.id === undefined || pay.id === null || !/^[0-9]{1,30}$/.test(String(pay.id))) return null;
+  const preapprovalId = link.preapprovalId ?? pay.point_of_interaction?.transaction_data?.subscription_id ?? (typeof pay.metadata?.preapproval_id === "string" ? pay.metadata.preapproval_id : null);
+  const order = preapprovalId ? await db.billingOrder.findUnique({ where: { providerId: preapprovalId }, select: { workspaceId: true, provider: true } }) : null;
+  const existing = await db.payment.findUnique({ where: { id: String(pay.id) }, select: { workspaceId: true, status: true } });
+  // un pago que no es de una suscripción nuestra (ni registrado antes) no entra a las métricas
+  if (!existing && (!order || order.provider !== "mercadopago")) return null;
+  const amount = int(pay.transaction_amount) ?? 0;
+  const fee = (pay.fee_details ?? []).reduce((t, f) => t + (int(f?.amount) ?? 0), 0);
+  const net = int(pay.transaction_details?.net_received_amount);
+  const status = String(pay.status ?? "pending").slice(0, 30);
+  const data = {
+    amount,
+    netAmount: net ?? (status === "approved" ? amount - fee : null),
+    feeAmount: fee || null,
+    refundedAmount: int(pay.transaction_amount_refunded) ?? 0,
+    currency: String(pay.currency_id ?? "CLP").slice(0, 5),
+    status,
+    statusDetail: pay.status_detail ? String(pay.status_detail).slice(0, 80) : null,
+    payerEmail: pay.payer?.email ? String(pay.payer.email).toLowerCase().slice(0, 200) : null,
+    paymentMethod: pay.payment_method_id ? String(pay.payment_method_id).slice(0, 40) : null,
+    paidAt: pay.date_approved ? new Date(pay.date_approved) : null,
+  };
+  const workspaceId = existing?.workspaceId ?? order?.workspaceId ?? null;
+  const row = await db.payment.upsert({
+    where: { id: String(pay.id) },
+    create: { id: String(pay.id), workspaceId, preapprovalId, authorizedPaymentId: link.authorizedPaymentId ?? null, ...data },
+    update: { ...data, ...(preapprovalId ? { preapprovalId } : {}), ...(link.authorizedPaymentId ? { authorizedPaymentId: link.authorizedPaymentId } : {}) },
+  });
+  if (existing?.status !== status && (status === "approved" || status === "rejected"))
+    await track(status === "approved" ? "payment_approved" : "payment_failed", { workspaceId, props: { amount, paymentId: String(pay.id), detail: data.statusDetail } });
+  return row;
+}
+
+/** Un cobro de suscripción: lee su pago asociado y lo registra. */
+export async function recordAuthorizedPayment(ap: AuthorizedPayment) {
+  const payId = ap.payment?.id;
+  if (payId === undefined || payId === null || !/^[0-9]{1,30}$/.test(String(payId))) return null; // programado, sin intento aún
+  const pay = await mp<MpPayment>(`/v1/payments/${payId}`);
+  return upsertPayment(pay, { preapprovalId: ap.preapproval_id ?? null, authorizedPaymentId: String(ap.id) });
+}
+
+/** Todos los cobros de una suscripción (respaldo por si se perdió un aviso). */
+export async function syncPaymentsOf(preapprovalId: string) {
+  if (!/^[A-Za-z0-9_-]{6,80}$/.test(preapprovalId)) return 0;
+  let n = 0;
+  for (let offset = 0; offset < 600; offset += 50) {
+    const page = await mp<{ results?: AuthorizedPayment[]; paging?: { total?: number } }>(`/authorized_payments/search?preapproval_id=${encodeURIComponent(preapprovalId)}&limit=50&offset=${offset}`);
+    const rows = page.results ?? [];
+    for (const ap of rows) if (await recordAuthorizedPayment(ap).catch((e) => console.error("[mercadopago] cobro", ap.id, e instanceof Error ? e.message : e))) n++;
+    if (rows.length < 50) break;
+  }
+  return n;
 }
 
 /** A la vuelta desde Mercado Pago: sincroniza la suscripción indicada (si es de este workspace) y la vigente. */
@@ -251,8 +346,14 @@ async function processNotification(type: string, dataId: string) {
   if (type === "subscription_preapproval") return syncPreapproval(dataId);
   if (type === "subscription_authorized_payment") {
     if (!/^[0-9]{1,30}$/.test(dataId)) return false;
-    const pay = await mp<{ preapproval_id?: string }>(`/authorized_payments/${dataId}`);
-    return pay.preapproval_id ? syncPreapproval(pay.preapproval_id) : false;
+    const ap = await mp<AuthorizedPayment>(`/authorized_payments/${dataId}`);
+    await recordAuthorizedPayment(ap);
+    return ap.preapproval_id ? syncPreapproval(ap.preapproval_id) : false;
+  }
+  // pagos: reembolsos y contracargos de un cobro ya registrado (o de una suscripción nuestra)
+  if (type === "payment") {
+    if (!/^[0-9]{1,30}$/.test(dataId)) return false;
+    return Boolean(await upsertPayment(await mp<MpPayment>(`/v1/payments/${dataId}`), {}));
   }
   return false;
 }
@@ -265,5 +366,13 @@ export async function syncAllSubscriptions() {
   for (const w of ws) {
     await syncPreapproval(w.mpPreapprovalId!).then(() => n++).catch((e) => console.error("[mercadopago] sync", w.mpPreapprovalId, e));
   }
-  return { synced: n };
+  // cobros: de toda suscripción autorizada alguna vez (incluye las reemplazadas o canceladas en los últimos 60 días)
+  const orders = await db.billingOrder.findMany({
+    where: { provider: "mercadopago", providerId: { not: null }, OR: [{ status: "paid" }, { createdAt: { gte: addDays(new Date(), -60) } }] },
+    select: { providerId: true },
+  });
+  let payments = 0;
+  for (const id of new Set([...ws.map((w) => w.mpPreapprovalId!), ...orders.map((o) => o.providerId!)]))
+    payments += await syncPaymentsOf(id).catch((e) => (console.error("[mercadopago] cobros", id, e instanceof Error ? e.message : e), 0));
+  return { synced: n, payments };
 }
