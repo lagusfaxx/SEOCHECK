@@ -10,6 +10,8 @@ export type FreeAudit = { url: string; finalUrl: string; score: number; checks: 
 
 export class FreeAuditError extends Error {}
 
+const UA = "Mozilla/5.0 (compatible; FSVSearchBot/1.0; +https://fsvc.cl/search)";
+
 /** "tusitio.cl" → "https://tusitio.cl/" */
 export function normalizeAuditUrl(raw: unknown): string {
   if (typeof raw !== "string" || !raw.trim()) throw new FreeAuditError("Escribe la dirección de tu sitio, por ejemplo tusitio.cl");
@@ -28,7 +30,7 @@ export function normalizeAuditUrl(raw: unknown): string {
 
 async function exists(url: string) {
   try {
-    const { res } = await safeFetch(url, { headers: { "User-Agent": "Mozilla/5.0 (compatible; FSVSearchBot/1.0; +https://fsvc.cl/search)" }, timeoutMs: 8000, maxRedirects: 3 });
+    const { res } = await safeFetch(url, { headers: { "User-Agent": UA }, timeoutMs: 8000, maxRedirects: 3 });
     const ok = res.status === 200;
     const text = ok ? (await res.text()).slice(0, 200_000) : "";
     if (!ok) await res.body?.cancel().catch(() => {});
@@ -38,13 +40,22 @@ async function exists(url: string) {
   }
 }
 
-export async function runFreeAudit(raw: unknown): Promise<FreeAudit> {
+export async function runFreeAudit(raw: unknown, fetcher: typeof fetchPage = fetchPage): Promise<FreeAudit> {
   const url = normalizeAuditUrl(raw);
+  const typedScheme = typeof raw === "string" && /^\s*https?:\/\//i.test(raw);
   let p;
   try {
-    p = await fetchPage(url, false, { userAgent: "Mozilla/5.0 (compatible; FSVSearchBot/1.0; +https://fsvc.cl/search)" });
+    p = await fetcher(url, false, { userAgent: UA });
   } catch (e) {
-    throw new FreeAuditError(`No pudimos abrir el sitio: ${describeFetchError(e)}`);
+    const why = describeFetchError(e);
+    // "tusitio.cl" sin HTTPS: se audita por http:// y el chequeo de HTTPS queda en rojo (no es un error de la herramienta)
+    if (!typedScheme && /conexión rechazada|certificado TLS|la conexión se cortó/.test(why)) {
+      try {
+        p = await fetcher(url.replace(/^https:/, "http:"), false, { userAgent: UA });
+      } catch {
+        throw new FreeAuditError(`No pudimos abrir el sitio: ${why}`);
+      }
+    } else throw new FreeAuditError(`No pudimos abrir el sitio: ${why}`);
   }
   if (p.error === "blocked_by_waf") throw new FreeAuditError("El sitio bloqueó nuestra visita (firewall o protección anti-bots). Con una cuenta puedes configurar el rastreo.");
   if (!p.status) throw new FreeAuditError("No pudimos abrir el sitio. Revisa que la dirección esté bien escrita y que sea pública.");

@@ -1,4 +1,5 @@
 import { clientIp, rateLimit } from "@/lib/auth";
+import { track, visitorFrom } from "@/lib/analytics";
 import { FreeAuditError } from "@/lib/free-audit";
 import { runSecurityCheck } from "@/lib/security-check";
 
@@ -12,7 +13,9 @@ export async function POST(req: Request) {
   if (!(await rateLimit("seccheck:all", 300, 60 * 60_000)).ok) return json({ error: "Hay muchas revisiones en curso. Intenta de nuevo en unos minutos." }, 429);
   const b = (await req.json().catch(() => ({}))) as { url?: unknown };
   try {
-    return json(await runSecurityCheck(b.url));
+    const r = await runSecurityCheck(b.url);
+    await track("security_check", { visitorId: visitorFrom(req) });
+    return json(r);
   } catch (e) {
     if (e instanceof FreeAuditError) return json({ error: e.message }, 400);
     if (e instanceof Error && e.name === "SsrfError") return json({ error: "Esa dirección no se puede revisar." }, 400);

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { visitorHeaders } from "@/components/Analytics";
 import { useState } from "react";
 
 type Check = { id: string; label: string; status: "ok" | "warn" | "bad"; detail: string; why: string };
@@ -23,7 +24,7 @@ export function FreeAuditForm({ endpoint = "/api/public/audit", scoreLabel = "Pu
     setErr("");
     setR(null);
     try {
-      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", ...visitorHeaders() }, body: JSON.stringify({ url }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error ?? "No pudimos auditar el sitio");
       setR(j);

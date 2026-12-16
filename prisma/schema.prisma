@@ -32,6 +32,7 @@ model Workspace {
   /// estado de esa suscripción en Mercado Pago: pending | authorized | paused | cancelled
   mpStatus             String?
   quotaUsage           QuotaUsage[]
+  payments             Payment[]
 }
 
 model User {
@@ -1240,4 +1241,82 @@ model LiveSite {
   lastSeenUrl String?
   hits        Int       @default(0)
   createdAt   DateTime  @default(now())
+}
+
+/// Cada cobro real (Mercado Pago): uno por mes y suscripción. Fuente de las métricas de ingresos del panel admin.
+model Payment {
+  /// id del pago en Mercado Pago (/v1/payments)
+  id                  String    @id
+  provider            String    @default("mercadopago")
+  workspaceId         String?
+  workspace           Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  preapprovalId       String?
+  /// id del cobro de la suscripción (/authorized_payments)
+  authorizedPaymentId String?   @unique
+  /// monto cobrado (CLP, sin decimales)
+  amount              Int
+  /// lo que llega a la cuenta después de comisiones
+  netAmount           Int?
+  feeAmount           Int?
+  refundedAmount      Int       @default(0)
+  currency            String    @default("CLP")
+  /// approved | pending | in_process | rejected | refunded | charged_back | cancelled
+  status              String
+  statusDetail        String?
+  payerEmail          String?
+  paymentMethod       String?
+  paidAt              DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([workspaceId, createdAt])
+  @@index([status, paidAt])
+  @@index([preapprovalId])
+}
+
+/// Visita a una página (sitio público y app). Sin IP ni datos personales: visitante = id aleatorio del navegador.
+model PageView {
+  id          BigInt   @id @default(autoincrement())
+  createdAt   DateTime @default(now())
+  /// "site" (público) | "app" (con sesión)
+  area        String
+  path        String
+  visitorId   String
+  sessionId   String
+  /// primera vista de la sesión (landing)
+  entry       Boolean  @default(false)
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmTerm     String?
+  country     String?
+  device      String?
+  browser     String?
+  os          String?
+  userId      String?
+
+  @@index([createdAt])
+  @@index([area, createdAt])
+  @@index([visitorId])
+  @@index([sessionId])
+}
+
+/// Conversiones y hitos (registro, auditoría gratis, proyecto, checkout, pago). props: datos sin información sensible.
+model AnalyticsEvent {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  name        String
+  visitorId   String?
+  userId      String?
+  workspaceId String?
+  /// fuente de la primera visita del visitante (utm_source o dominio de referencia), si se conoce
+  source      String?
+  medium      String?
+  campaign    String?
+  props       Json     @default("{}")
+
+  @@index([name, createdAt])
+  @@index([createdAt])
+  @@index([userId])
 }

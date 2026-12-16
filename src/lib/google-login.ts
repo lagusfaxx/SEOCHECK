@@ -3,6 +3,7 @@
  * con su propia URL de retorno. State y PKCE viajan en una cookie httpOnly de 10 minutos.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { track } from "./analytics";
 import { OAuth2Client } from "google-auth-library";
 import { db } from "./db";
 import { hashPassword, newToken } from "./auth";
@@ -62,6 +63,9 @@ export async function googleFinish(origin: string, cookie: string | null, state:
           memberships: { create: { role: "owner", workspace: { create: { name: payload.name?.slice(0, 100) || email.split("@")[0] } } } },
         },
       });
+      // la fuente se completa con la primera visita del navegador al entrar a la app (analytics.attributeSignup)
+      const ws = await db.membership.findFirst({ where: { userId: user.id }, select: { workspaceId: true } });
+      await track("signup", { userId: user.id, workspaceId: ws?.workspaceId, props: { method: "google" } });
     }
   }
   if (user.disabledAt) throw new GoogleLoginError("Tu cuenta está suspendida. Escríbenos a contacto@fsvc.cl si crees que es un error.");

@@ -203,7 +203,7 @@ export async function buildReport(projectId: string): Promise<string> {
     const intentionalUrls = new Set(ins.intentional.flatMap((it) => it.examples.map((e) => e.split(" → ")[0])));
     intentOverlap = [...new Set(ins.findings.filter((f) => kindOf(f.code) === "confirmed").flatMap((f) => f.urls).filter((u) => intentionalUrls.has(u)))];
     const covered = new Set(ins.findings.flatMap((f) => f.urls.map((u) => `${f.code}|${u}`)));
-    const real = issues.filter((i) => covered.has(`${i.code}|${i.url}`) || ["robots_missing", "sitemap_missing"].includes(i.code));
+    const real = issues.filter((i) => covered.has(`${i.code}|${i.url}`) || ["robots_missing", "sitemap_missing", "no_https"].includes(i.code));
     const byCode = new Map<string, typeof real>();
     for (const i of real) byCode.set(i.code, [...(byCode.get(i.code) ?? []), i]);
     const codes = [...byCode.entries()].sort((a, b) => SEV_ORDER.indexOf(a[1][0].severity as any) - SEV_ORDER.indexOf(b[1][0].severity as any) || b[1].length - a[1].length);

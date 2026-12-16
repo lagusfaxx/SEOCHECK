@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { visitorHeaders } from "@/components/Analytics";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon, Spinner } from "../ui";
 
@@ -192,7 +193,7 @@ export function AuthForm({
 }
 
 export async function post(path: string, body: unknown) {
-  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...visitorHeaders() }, body: JSON.stringify(body) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error ?? "Algo falló, intenta de nuevo");
   return j;

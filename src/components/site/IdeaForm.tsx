@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { visitorHeaders } from "@/components/Analytics";
 import { IDEA_NEEDS, IDEA_STAGES } from "@/lib/site-content";
 
 const field = "w-full rounded-sm border border-fsv-line bg-white px-4 py-3 text-[15px] outline-none transition placeholder:text-fsv-muted/70 focus:border-fsv-violet focus:ring-2 focus:ring-fsv-violet/15";
@@ -21,7 +22,7 @@ export function IdeaForm() {
     try {
       const res = await fetch("/api/ideas", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...visitorHeaders() },
         body: JSON.stringify({ name: f.get("name"), email: f.get("email"), idea: f.get("idea"), link: f.get("link"), website: f.get("website"), stage, needs }),
       });
       const j = await res.json().catch(() => ({}));
