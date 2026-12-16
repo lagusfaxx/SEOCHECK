@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Header } from "@/components/site/Header";
 import { CtaAndFooter } from "@/components/site/Footer";
 import { PLANS, planPriceClp, TRIAL_DAYS } from "@/lib/plans";
-import { FEATURE_PAGES } from "@/lib/search-marketing";
+import { FEATURE_PAGES, SOLUTION_PAGES } from "@/lib/search-marketing";
 import { GuideLinks } from "@/components/site/Marketing";
 import { searchProduct } from "@/lib/products";
 
@@ -12,13 +12,13 @@ export const revalidate = 3600;
 const PRICE = () => planPriceClp().toLocaleString("es-CL");
 
 export function generateMetadata(): Metadata {
-  const title = "FSV Search — Herramienta SEO con datos reales de Google";
-  const description = `Auditoría SEO técnica, Search Console, investigación de keywords, rankings, briefs de contenido con IA y publicación en Instagram. Desde $${PRICE()} al mes por perfil, con ${TRIAL_DAYS} días gratis. Hecha en Chile.`;
+  const title = "FSV Search — Herramienta SEO en Chile con datos reales de Google";
+  const description = `Herramienta SEO hecha en Chile: auditoría técnica, Search Console, keywords con volumen de Chile, rankings en google.cl, Google Maps y briefs con IA. Desde $${PRICE()} al mes por perfil, ${TRIAL_DAYS} días gratis.`;
   return {
     title: { absolute: title },
     description,
-    keywords: ["herramienta SEO", "auditoría SEO", "software SEO Chile", "Search Console", "investigación de keywords", "seguimiento de rankings", "SEO en español"],
-    alternates: { canonical: "/search" },
+    keywords: ["herramienta SEO Chile", "herramienta SEO", "auditoría SEO", "auditoría SEO gratis", "software SEO Chile", "posicionamiento web Chile", "posicionamiento en Google", "SEO para pymes", "SEO local", "Search Console", "investigación de keywords", "seguimiento de rankings", "SEO en español"],
+    alternates: { canonical: "/search", languages: { "es-CL": "/search", "x-default": "/search" } },
     openGraph: { type: "website", url: "/search", title, description, images: [{ url: "/brand/fsv-search-dashboard.png", alt: "Resumen de un proyecto en FSV Search" }] },
     twitter: { card: "summary_large_image", title, description, images: ["/brand/fsv-search-dashboard.png"] },
   };
@@ -58,7 +58,8 @@ const jsonLd = () => ({
       description: "Herramienta SEO con datos reales de Google: auditoría técnica, Search Console, keywords, rankings, briefs de contenido con IA, Instagram e informes.",
       url: "https://fsvc.cl/search",
       image: "https://fsvc.cl/brand/fsv-search-dashboard.png",
-      inLanguage: "es",
+      inLanguage: "es-CL",
+      areaServed: { "@type": "Country", name: "Chile" },
       featureList: FEATURES.map(([t]) => t),
       offers: { "@type": "Offer", price: planPriceClp(), priceCurrency: "CLP", url: "https://fsvc.cl/search#precios", availability: "https://schema.org/InStock", description: `Por perfil al mes, con ${TRIAL_DAYS} días de prueba gratis` },
       publisher: { "@type": "Organization", name: "FSV", url: "https://fsvc.cl" },
@@ -146,6 +147,21 @@ export default function SearchPage() {
                 <Link key={t} href={`/search/${slug}`} className="group block bg-white p-6 transition hover:bg-fsv-bg">
                   <h3 className="font-display text-lg font-semibold tracking-tight transition group-hover:text-fsv-violet">{t} <span aria-hidden>→</span></h3>
                   <p className="mt-2 text-sm leading-relaxed text-fsv-muted">{d}</p>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="soluciones" className="border-t border-fsv-line bg-white">
+          <div className="mx-auto max-w-6xl px-4 py-16 md:px-6 md:py-24">
+            <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-fsv-violet">Para tu negocio en Chile</div>
+            <h2 id="soluciones" className="mt-4 font-display text-[1.9rem] font-semibold leading-tight tracking-[-0.03em] md:text-5xl">Posicionamiento en Google, según lo que necesitas.</h2>
+            <div className="mt-10 grid gap-px overflow-hidden rounded-sm border border-fsv-line bg-fsv-line sm:grid-cols-2 lg:grid-cols-3">
+              {SOLUTION_PAGES.map((s) => (
+                <Link key={s.slug} href={`/search/${s.slug}`} className="group block bg-white p-6 transition hover:bg-fsv-bg">
+                  <h3 className="font-display text-lg font-semibold tracking-tight transition group-hover:text-fsv-violet">{s.name} <span aria-hidden>→</span></h3>
+                  <p className="mt-2 text-sm leading-relaxed text-fsv-muted">{`${s.description.split(".")[0]}.`}</p>
                 </Link>
               ))}
             </div>

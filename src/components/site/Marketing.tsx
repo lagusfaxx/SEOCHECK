@@ -99,7 +99,7 @@ export function featureMetadata(product: Product, f: FeaturePage | undefined, fa
   return {
     title: { absolute: f.title },
     description: f.description,
-    alternates: { canonical: path },
+    alternates: { canonical: path, languages: { "es-CL": path, "x-default": path } },
     openGraph: { type: "website", url: path, title: f.title, description: f.description, images: [{ url: f.img?.src ?? fallbackImg }] },
     twitter: { card: "summary_large_image", title: f.title, description: f.description },
   };
@@ -110,7 +110,7 @@ export function FeaturePageView({ product, page: f }: { product: Product; page: 
   const ld = {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "WebPage", name: f.title, description: f.description, url: `${SITE_URL}${product.base}/${f.slug}`, inLanguage: "es", about: product.about },
+      { "@type": "WebPage", name: f.title, description: f.description, url: `${SITE_URL}${product.base}/${f.slug}`, inLanguage: "es-CL", about: product.about },
       { "@type": "HowTo", name: f.h1, step: f.steps.map(([name, text], i) => ({ "@type": "HowToStep", position: i + 1, name, text })) },
       { "@type": "FAQPage", mainEntity: f.faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) },
       breadcrumbLd(crumbs),
@@ -235,7 +235,7 @@ export function GuidesIndexView({ product }: { product: Product }) {
   const ld = {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "CollectionPage", name: product.guidesTitle, url: `${SITE_URL}${product.base}/guias`, inLanguage: "es", hasPart: product.guides.map((g) => ({ "@type": "Article", headline: g.title, url: `${SITE_URL}${product.base}/guias/${g.slug}` })) },
+      { "@type": "CollectionPage", name: product.guidesTitle, url: `${SITE_URL}${product.base}/guias`, inLanguage: "es-CL", hasPart: product.guides.map((g) => ({ "@type": "Article", headline: g.title, url: `${SITE_URL}${product.base}/guias/${g.slug}` })) },
       breadcrumbLd(crumbs),
     ],
   };
@@ -272,7 +272,7 @@ export function guideMetadata(product: Product, g: Guide | undefined, img: strin
   return {
     title: { absolute: `${g.title} — ${product.name}` },
     description: g.description,
-    alternates: { canonical: path },
+    alternates: { canonical: path, languages: { "es-CL": path, "x-default": path } },
     openGraph: { type: "article", url: path, title: g.title, description: g.description, publishedTime: g.date, images: [img] },
     twitter: { card: "summary_large_image", title: g.title, description: g.description },
   };
@@ -290,7 +290,7 @@ export function GuideView({ product, guide: g, img }: { product: Product; guide:
         description: g.description,
         datePublished: g.date,
         dateModified: g.date,
-        inLanguage: "es",
+        inLanguage: "es-CL",
         url: `${SITE_URL}${product.base}/guias/${g.slug}`,
         author: { "@type": "Organization", name: "FSV", url: SITE_URL },
         publisher: { "@type": "Organization", name: "FSV", url: SITE_URL, logo: { "@type": "ImageObject", url: `${SITE_URL}/brand/fsv-mark.png` } },

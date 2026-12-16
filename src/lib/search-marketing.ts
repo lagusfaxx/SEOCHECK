@@ -3,6 +3,7 @@
  * "seguimiento de rankings") y guías prácticas. Todo lo que se afirma del producto existe en la app; los consejos de SEO
  * son generales y verificables.
  */
+import { CHILE_GUIDES, SOLUTION_PAGES } from "./search-chile";
 
 export type Section = { h2: string; p?: string[]; list?: string[] };
 export type Faq = [string, string];
@@ -289,7 +290,7 @@ export type Guide = {
   feature: string;
 };
 
-export const GUIDES: Guide[] = [
+const BASE_GUIDES: Guide[] = [
   {
     slug: "auditoria-seo-tecnica-paso-a-paso",
     title: "Cómo hacer una auditoría SEO técnica paso a paso",
@@ -480,5 +481,10 @@ export const GUIDES: Guide[] = [
   },
 ];
 
-export const featureBySlug = (slug: string) => FEATURE_PAGES.find((f) => f.slug === slug);
+/** Guías generales + guías para búsquedas desde Chile (search-chile.ts). */
+export const GUIDES: Guide[] = [...BASE_GUIDES, ...CHILE_GUIDES];
+/** Páginas por intención de búsqueda en Chile ("herramienta SEO Chile", "SEO local"…): misma plantilla que las funciones. */
+export { SOLUTION_PAGES };
+
+export const featureBySlug = (slug: string) => FEATURE_PAGES.find((f) => f.slug === slug) ?? SOLUTION_PAGES.find((f) => f.slug === slug);
 export const guideBySlug = (slug: string) => GUIDES.find((g) => g.slug === slug);
